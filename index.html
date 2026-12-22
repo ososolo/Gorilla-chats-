@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gorilla chats</title><style>
+body{margin:0;background:#080808;color:#f5f1e6;font:17px system-ui,sans-serif}main{max-width:440px;margin:auto;padding:20px;display:flex;flex-direction:column;gap:12px}[hidden]{display:none!important}
+h1,h2{color:#EFC96B;margin:0}input,button{min-height:48px;border-radius:12px;font:inherit;padding:0 14px}input{background:#1a1a1a;color:#f5f1e6;border:1px solid #3a3a3a}button{background:#EFC96B;color:#111;border:0;font-weight:700}
+#log{height:60vh;overflow:auto;display:flex;flex-direction:column;gap:8px}.b{background:#1a1a1a;padding:10px 14px;border-radius:16px;align-self:flex-start;max-width:80%;overflow-wrap:anywhere}.me{align-self:flex-end;background:#EFC96B;color:#111}
+</style></head><body>
+<main id="auth"><h1>Gorilla chats</h1><input id="email" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password (6+ characters)"><button id="up">Create account</button><button id="in">Log in</button><p id="err"></p></main>
+<main id="people" hidden><h1>Contacts</h1><div id="list" style="display:grid;gap:8px"></div><button id="out">Log out</button></main>
+<main id="chat" hidden><button id="back">‹ Back</button><h2 id="who"></h2><div id="log"></div><input id="msg" placeholder="Message"><button id="send">Send</button></main>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
+import {getFirestore,doc,setDoc,collection,addDoc,onSnapshot,query,orderBy,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+
+// PASTE YOUR firebaseConfig HERE (replace these three lines)
+const firebaseConfig = {
+  apiKey: "PASTE", authDomain: "PASTE", projectId: "PASTE", appId: "PASTE"
+};
+
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+const $=id=>document.getElementById(id);
+const show=id=>['auth','people','chat'].forEach(s=>$(s).hidden=s!==id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls||'';return e};
+let stopPeople,stopChat,chatId;
+const enter=fn=>async()=>{$('err').textContent='';try{await fn(auth,$('email').value.trim(),$('pw').value)}catch(e){$('err').textContent=e.code}};
+$('up').onclick=enter(createUserWithEmailAndPassword);
+$('in').onclick=enter(signInWithEmailAndPassword);
+$('out').onclick=()=>signOut(auth);
+onAuthStateChanged(auth,async user=>{
+  stopPeople?.();stopChat?.();$('list').replaceChildren();
+  if(!user)return show('auth');
+  show('people');
+  await setDoc(doc(db,'users',user.uid),{name:user.email.split('@')[0]});
+  stopPeople=onSnapshot(collection(db,'users'),snap=>{
+    $('list').replaceChildren(...snap.docs.filter(d=>d.id!==user.uid).map(d=>{
+      const b=el('button',d.data().name);b.onclick=()=>open(d.id,d.data().name);return b}));
+  });
+});
+function open(other,name){
+  stopChat?.();chatId=[auth.currentUser.uid,other].sort().join('_');
+  $('who').textContent=name;$('log').replaceChildren();show('chat');
+  stopChat=onSnapshot(query(collection(db,'chats',chatId,'messages'),orderBy('at')),snap=>{
+    $('log').replaceChildren(...snap.docs.map(d=>el('div',d.data().text,d.data().from===auth.currentUser.uid?'b me':'b')));
+    $('log').scrollTop=1e9;
+  });
+}
+$('back').onclick=()=>{stopChat?.();show('people')};
+$('send').onclick=async()=>{
+  const text=$('msg').value.trim();if(!text)return;$('msg').value='';
+  await addDoc(collection(db,'chats',chatId,'messages'),{text,from:auth.currentUser.uid,at:serverTimestamp()});
+};
+</script></body></html>
