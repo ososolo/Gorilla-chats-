@@ -1,51 +1,124 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gorilla chats</title><style>
-body{margin:0;background:#080808;color:#f5f1e6;font:17px system-ui,sans-serif}main{max-width:440px;margin:auto;padding:20px;display:flex;flex-direction:column;gap:12px}[hidden]{display:none!important}
-h1,h2{color:#EFC96B;margin:0}input,button{min-height:48px;border-radius:12px;font:inherit;padding:0 14px}input{background:#1a1a1a;color:#f5f1e6;border:1px solid #3a3a3a}button{background:#EFC96B;color:#111;border:0;font-weight:700}
-#log{height:60vh;overflow:auto;display:flex;flex-direction:column;gap:8px}.b{background:#1a1a1a;padding:10px 14px;border-radius:16px;align-self:flex-start;max-width:80%;overflow-wrap:anywhere}.me{align-self:flex-end;background:#EFC96B;color:#111}
-</style></head><body>
-<main id="auth"><h1>Gorilla chats</h1><input id="email" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password (6+ characters)"><button id="up">Create account</button><button id="in">Log in</button><p id="err"></p></main>
-<main id="people" hidden><h1>Contacts</h1><div id="list" style="display:grid;gap:8px"></div><button id="out">Log out</button></main>
-<main id="chat" hidden><button id="back">‹ Back</button><h2 id="who"></h2><div id="log"></div><input id="msg" placeholder="Message"><button id="send">Send</button></main>
-<script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
-import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
-import {getFirestore,doc,setDoc,collection,addDoc,onSnapshot,query,orderBy,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gorilla Chats</title>
+<style>
+:root{--bg:#eef1ee;--panel:#fff;--ink:#17211c;--mine:#bfe8a8;--bar:#1f3a2d;--line:#d5dcd6}
+@media(prefers-color-scheme:dark){:root{--bg:#101613;--panel:#1b2420;--ink:#e8eee9;--mine:#2f5a37;--bar:#0e2a1d;--line:#2d3a33}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,sans-serif}
+section{height:100%;display:flex;flex-direction:column;max-width:600px;margin:auto}
+[hidden]{display:none!important}
+header{background:var(--bar);color:#fff;padding:14px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.pad{padding:16px;display:grid;gap:12px}
+input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-width:0}
+button{background:#2e7d4f;color:#fff;border:0;font-weight:600}
+header button{padding:6px 12px;background:#ffffff26}
+#list{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.msg{background:var(--panel);padding:8px 12px;border-radius:12px;max-width:80%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.mine{background:var(--mine);align-self:flex-end}
+#send{display:flex;gap:8px;padding:10px}
+#text{flex:1}
+#status{padding:0 14px;min-height:1.4em;color:#c0392b}
+</style>
+</head>
+<body>
+<section id="login">
+  <header>🦍 Gorilla Chats</header>
+  <form class="pad" id="loginForm">
+    <input id="email" type="email" placeholder="Email" autocomplete="email" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button>Sign in</button>
+  </form>
+</section>
 
-// PASTE YOUR firebaseConfig HERE (replace these three lines)
-const firebaseConfig = {
-  apiKey: "PASTE", authDomain: "PASTE", projectId: "PASTE", appId: "PASTE"
-};
+<section id="chat" hidden>
+  <header><span>🦍 Gorilla Chats</span><button id="out">Sign out</button></header>
+  <form class="pad" id="withForm">
+    <input id="friend" type="email" placeholder="Friend's email" required>
+    <button>Open chat</button>
+  </form>
+  <div id="list"></div>
+  <form id="send">
+    <input id="text" placeholder="Message" maxlength="2000" autocomplete="off" required>
+    <button>Send</button>
+  </form>
+</section>
+<div id="status" role="status"></div>
 
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
-const $=id=>document.getElementById(id);
-const show=id=>['auth','people','chat'].forEach(s=>$(s).hidden=s!==id);
-const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls||'';return e};
-let stopPeople,stopChat,chatId;
-const enter=fn=>async()=>{$('err').textContent='';try{await fn(auth,$('email').value.trim(),$('pw').value)}catch(e){$('err').textContent=e.code}};
-$('up').onclick=enter(createUserWithEmailAndPassword);
-$('in').onclick=enter(signInWithEmailAndPassword);
-$('out').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,async user=>{
-  stopPeople?.();stopChat?.();$('list').replaceChildren();
-  if(!user)return show('auth');
-  show('people');
-  await setDoc(doc(db,'users',user.uid),{name:user.email.split('@')[0]});
-  stopPeople=onSnapshot(collection(db,'users'),snap=>{
-    $('list').replaceChildren(...snap.docs.filter(d=>d.id!==user.uid).map(d=>{
-      const b=el('button',d.data().name);b.onclick=()=>open(d.id,d.data().name);return b}));
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient(
+  'https://ijeuftyjberctifjnpot.supabase.co',
+  'sb_publishable_4cooQwMlxG4ag5JfZDeXPA_6S_-z0gt'
+);
+const $ = id => document.getElementById(id);
+const say = t => $('status').textContent = t || '';
+let me = null, friend = '', channel = null;
+
+async function load() {
+  if (!me || !friend) return;
+  const { data, error } = await db.from('messages').select('*')
+    .order('id', { ascending: false }).limit(500);
+  if (error) return say(error.message);
+  const mine = me.email.toLowerCase();
+  const rows = data.reverse().filter(m => {
+    const from = m.sender_email.toLowerCase(), to = m.recipient_email.toLowerCase();
+    return (from === mine && to === friend) || (from === friend && to === mine);
   });
-});
-function open(other,name){
-  stopChat?.();chatId=[auth.currentUser.uid,other].sort().join('_');
-  $('who').textContent=name;$('log').replaceChildren();show('chat');
-  stopChat=onSnapshot(query(collection(db,'chats',chatId,'messages'),orderBy('at')),snap=>{
-    $('log').replaceChildren(...snap.docs.map(d=>el('div',d.data().text,d.data().from===auth.currentUser.uid?'b me':'b')));
-    $('log').scrollTop=1e9;
-  });
+  $('list').replaceChildren(...rows.map(m => {
+    const d = document.createElement('div');
+    d.className = 'msg' + (m.sender_id === me.id ? ' mine' : '');
+    d.textContent = m.body;
+    return d;
+  }));
+  $('list').scrollTop = $('list').scrollHeight;
 }
-$('back').onclick=()=>{stopChat?.();show('people')};
-$('send').onclick=async()=>{
-  const text=$('msg').value.trim();if(!text)return;$('msg').value='';
-  await addDoc(collection(db,'chats',chatId,'messages'),{text,from:auth.currentUser.uid,at:serverTimestamp()});
+
+function show(user) {
+  me = user;
+  $('login').hidden = !!user;
+  $('chat').hidden = !user;
+  if (user && !channel) {
+    channel = db.channel('messages')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, load)
+      .subscribe(s => { if (s === 'SUBSCRIBED') load(); });
+  }
+  if (!user) {
+    if (channel) db.removeChannel(channel);
+    channel = null; friend = '';
+    $('list').replaceChildren();
+  }
+}
+
+db.auth.onAuthStateChange((_event, session) => setTimeout(() => show(session?.user || null)));
+
+$('loginForm').onsubmit = async e => {
+  e.preventDefault(); say('');
+  const { error } = await db.auth.signInWithPassword({
+    email: $('email').value.trim(), password: $('password').value
+  });
+  if (error) say(error.message);
 };
-</script></body></html>
+$('out').onclick = () => db.auth.signOut();
+$('withForm').onsubmit = e => {
+  e.preventDefault(); say('');
+  friend = $('friend').value.trim().toLowerCase();
+  load();
+};
+$('send').onsubmit = async e => {
+  e.preventDefault(); say('');
+  if (!friend) return say("Enter your friend's email and tap Open chat first.");
+  const body = $('text').value.trim();
+  if (!body) return;
+  const { error } = await db.from('messages').insert({ recipient_email: friend, body });
+  if (error) return say(error.message);
+  $('text').value = '';
+  load();
+};
+</script>
+</body>
+</html>
